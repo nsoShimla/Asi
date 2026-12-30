@@ -34,7 +34,7 @@ def build_totals(V):
     V["E_10"] = V["E_6"]+z("E_7")+z("E_8")+z("E_9") or z("E_10")   # keep a directly read total
     V["G_5"] = z("G_11")-z("F_11")
     V["G_7"] = z("D_5_close")-z("D_5_open")
-    V["H_12"] = sum(z(f"H_{n}") for n in range(1, 12))
+    V["H_12"] = sum(z(f"H_{n}") for n in [*range(1, 12), *range(25, 61)])
     V["H_22"] = sum(z(f"H_{n}") for n in range(13, 22))
     V["H_23"] = V["H_12"]+V["H_22"]
     V["I_7"]  = sum(z(f"I_{n}") for n in range(1, 7))

@@ -59,9 +59,11 @@ def work(job, path, name, unit, factor=None):
                 from merge import merge
                 with open(saved) as f: old = json.load(f)
                 placed = old.get("manual", {})
+                splits = old.get("splits", {})
                 fresh = result["unmatched"]
                 result = merge(manual.strip(old), result)
                 result["unmatched"] = fresh
+                result["splits"] = splits
             result = learned.reuse(unit, result, placed, read)
         with open(saved, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
@@ -147,8 +149,11 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 if jobs.get(unit, {}).get("state") in BUSY: return self.send({"error": "Wait for the scan to finish."}, code=409)
                 with open(saved) as f: result = json.load(f)
-                result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
-                learned.remember(unit, str(body["row"]), str(body.get("code", "")))
+                if self.path.startswith("/split?"):
+                    result = manual.split(result, str(body["source"]), list(body["lines"]))
+                else:
+                    result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
+                    learned.remember(unit, str(body["row"]), str(body.get("code", "")))
                 for path in (saved, LAST):
                     with open(path, "w") as f: json.dump(result, f, default=str)
                 if jobs.get(unit, {}).get("result"): jobs[unit]["result"] = result
@@ -157,7 +162,7 @@ class H(BaseHTTPRequestHandler):
         self.send(result)
 
     def do_POST(self):
-        if self.path.startswith("/map?"): return self.do_map()
+        if self.path.startswith(("/map?", "/split?")): return self.do_map()
         if not self.path.startswith("/scan"): return self.send({"error": "not found"}, code=404)
         size = int(self.headers.get("Content-Length", 0))
         from urllib.parse import urlparse, parse_qs

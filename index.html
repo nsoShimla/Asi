@@ -128,7 +128,7 @@ function ledger(items,groups,prevYear){
  }).join("");
 }
 // totals the portal calculates, as in asi/blocks.py
-const TOTALS={D_4:["D_1","D_2","D_3"],D_7:["D_4","D_5","D_6"],D_11:["D_7","D_8","D_9","D_10"],D_15:["D_12","D_13","D_14"],D_16:["D_11","-D_15"],E_6:["E_4","E_5"],E_10:["E_6","E_7","E_8","E_9"],H_12:[1,2,3,4,5,6,7,8,9,10,11].map(n=>"H_"+n),H_22:[13,14,15,16,17,18,19,20,21].map(n=>"H_"+n),H_23:["H_12","H_22"],I_7:[1,2,3,4,5,6].map(n=>"I_"+n),E_15:["E_10","E_11","E_12","E_13","F_1","F_2i","F_2ii","F_3","F_4","F_5","F_6","F_7","F_8","F_9","F_10","H_23","I_7"],J_12_G:[1,2,3,4,5,6,7,8,9,10,11].map(n=>`J_${n}_G`)};
+const TOTALS={D_4:["D_1","D_2","D_3"],D_7:["D_4","D_5","D_6"],D_11:["D_7","D_8","D_9","D_10"],D_15:["D_12","D_13","D_14"],D_16:["D_11","-D_15"],E_6:["E_4","E_5"],E_10:["E_6","E_7","E_8","E_9"],H_12:[1,2,3,4,5,6,7,8,9,10,11,...Array.from({length:36},(_,k)=>k+25)].map(n=>"H_"+n),H_22:[13,14,15,16,17,18,19,20,21].map(n=>"H_"+n),H_23:["H_12","H_22"],I_7:[1,2,3,4,5,6].map(n=>"I_"+n),E_15:["E_10","E_11","E_12","E_13","F_1","F_2i","F_2ii","F_3","F_4","F_5","F_6","F_7","F_8","F_9","F_10","H_23","I_7"],J_12_G:[1,2,3,4,5,6,7,8,9,10,11].map(n=>`J_${n}_G`)};
 function workings(items){
  const by=Object.fromEntries(items.map(i=>[i.code,i])),done={};
  const value=c=>{
@@ -141,6 +141,33 @@ function workings(items){
  return rows.length?"<h2>Calculated totals</h2>"+table(["Item","Calculation","Value"],rows):""}
 const lineRows=i=>(i.lines||[]).map(l=>[l.name,l.amount,l.page?"p. "+l.page:"",l.from,l.why||""]);
 const blockOf=c=>c[0];
+const range=(a,b)=>Array.from({length:b-a+1},(_,k)=>a+k);
+const SPLITS={H_11:[...range(1,10),...range(25,60)].map(n=>"H_"+n).concat(range(1,6).map(n=>"I_"+n)),H_20:range(17,20).map(n=>"H_"+n),F_2i:["F_2i","F_2ii"],E_8:["E_4","E_5","E_7","E_8"],E_10:["E_4","E_5","E_7","E_8"]};
+const splitRow=(src,x={})=>`<tr class="part"><td><select aria-label="Item"><option value="">Item</option>${SPLITS[src].map(c=>`<option value="${c}"${c===x.code?" selected":""}>${c.replace("_"," ")} ${esc(codes[c]||(c[0]==="H"?"Basic material":""))}</option>`).join("")}</select></td>`+
+ ["name","qty","unit"].map(k=>`<td><input data-k="${k}" aria-label="${k}" value="${esc(x[k])}" size="${k==="name"?16:6}"></td>`).join("")+
+ `<td><input data-k="amount" type="number" step="any" aria-label="Amount" value="${esc(x.amount)}" size="10"></td></tr>`;
+function splitForm(r,src){
+ const s=(r.splits||{})[src],item=r.items.find(i=>i.code===src),total=s?s.total:item&&item.value;
+ if(!total)return "";
+ const lines=s?s.lines:[{}];
+ return `<details class="split" data-src="${src}" data-total="${total}"><summary>Split ${src.replace("_"," ")} (₹${num(total)}) into items</summary>`+
+  table(["Item","Description","Quantity","Unit","Amount (₹)"],lines.map(x=>splitRow(src,x)))+
+  `<p class="left"></p><button class="more">Add line</button> <button class="savesplit">Save split</button>${s?' <button class="unsplit">Remove split</button>':""}</details>`}
+function wireSplits(r){
+ document.querySelectorAll("details.split").forEach(d=>{
+  const src=d.dataset.src,total=Number(d.dataset.total),q=s=>d.querySelector(s);
+  const read=()=>[...d.querySelectorAll("tr.part")].map(t=>({code:t.querySelector("select").value,...Object.fromEntries([...t.querySelectorAll("input")].map(i=>[i.dataset.k,i.value]))})).filter(x=>x.code||x.amount);
+  const left=()=>{const l=total-read().reduce((a,x)=>a+Number(x.amount||0),0);q(".left").textContent=`Still to allot: ₹${num(Math.round(l*100)/100)}`;q(".savesplit").disabled=Math.abs(l)>1};
+  d.oninput=left;left();
+  q(".more").onclick=()=>q("table").tBodies[0].insertAdjacentHTML("beforeend",splitRow(src));
+  const send=async lines=>{
+   try{const res=await fetch("/split?unit="+encodeURIComponent(r.unit),{method:"POST",body:JSON.stringify({source:src,lines})});
+    const data=await res.json();if(!res.ok)return say(data.error,true);
+    show(data);say(lines.length?`Split of ${src} saved.`:`Split of ${src} removed.`)
+   }catch(e){say("Could not save. Check that the server is running.",true)}};
+  q(".savesplit").onclick=()=>send(read());
+  if(q(".unsplit"))q(".unsplit").onclick=()=>send([]);
+ })}
 function entrySection(i){
  const lines=i.lines||[],sum=lines.reduce((t,l)=>t+Number(l.amount),0);
  let body;
@@ -153,7 +180,7 @@ function itemised(r){
  const blocks=[...new Set(r.items.map(i=>blockOf(i.code)))].sort();
  const out=r.excluded||[];
  return blocks.map(b=>`<section><h2>Block ${b}: ${HEAD[b]||""}</h2>${r.items.filter(i=>blockOf(i.code)===b).sort((x,y)=>x.code.localeCompare(y.code,undefined,{numeric:true})).map(entrySection).join("")}</section>`).join("")
-  +workings(r.items)
+  +Object.keys(SPLITS).map(s=>splitForm(r,s)).join("")+workings(r.items)
   +(out.length?"<h2>Lines left out: check these</h2>"+table(["Line","Amount (₹)","Would go to","Why left out"],out.map(x=>tr(x.name,x.amount,x.code.replace(/_/g," "),x.why))):"")}
 let view="bs";
 function popup(r){
@@ -260,7 +287,7 @@ function show(r){
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
   document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q);
   document.querySelectorAll("div.item").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q))};
- wireRows(r);pick(view);markWrong(r);
+ wireRows(r);wireSplits(r);pick(view);markWrong(r);
  $("seen").onclick=()=>popup(r);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
  $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
