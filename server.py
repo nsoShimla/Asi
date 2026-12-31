@@ -47,8 +47,8 @@ def work(job, path, name, unit, factor=None):
         if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
         result = {
             "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
-            "lines": r["fill"].get("lines", []),
-            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+            "lines": r["fill"].get("lines", []), "assets": r["assets"][0],
+            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"] + r["assets"][1],
             "scrutiny": r["scrutiny"], "pl": r["derived"]}
         os.makedirs(UNITS, exist_ok=True)
         saved = os.path.join(UNITS, unit + ".json")
@@ -60,9 +60,12 @@ def work(job, path, name, unit, factor=None):
                 with open(saved) as f: old = json.load(f)
                 placed = old.get("manual", {})
                 fresh = result["unmatched"]
-                lines = old.get("lines", []) + result["lines"]
+                fresh_codes = {x["code"] for x in result["lines"]}
+                lines = [{**x, "document": x.get("document") or old.get("file", "")}
+                         for x in old.get("lines", []) if x["code"] not in fresh_codes] + result["lines"]
                 result = merge(manual.strip(old), result)
                 result["lines"] = lines
+                result["assets"] = result.get("assets") or old.get("assets", [])
                 result["unmatched"] = fresh
             result = learned.reuse(unit, result, placed, read)
         with open(saved, "w") as f: json.dump(result, f, default=str)
@@ -89,9 +92,11 @@ def work_batch(job, paths, names, unit, factor=None):
         unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
         result = {"unit": unit, "file": "; ".join(names), "pages": r["pages"],
                   "note": f"Combined {len(paths)} source files. Notes-to-accounts pass applied before schedule totals.",
-                  "items": items, "lines": r["fill"].get("lines", []),
-                  "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+                  "items": items, "lines": r["fill"].get("lines", []), "assets": r["assets"][0],
+                  "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"] + r["assets"][1],
                   "scrutiny": r["scrutiny"], "pl": r["derived"], "from_notes": r.get("from_notes", {})}
+        for line in result["lines"]:
+            if "file_index" in line: line["document"] = names[line["file_index"]]
         # The source bundle is authoritative for this run. Preserve manual map choices only.
         os.makedirs(UNITS, exist_ok=True)
         saved = os.path.join(UNITS, unit + ".json")

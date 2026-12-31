@@ -4,6 +4,10 @@ import pipeline
 from checks import printed_pbt
 from logic import common, page_filter, units, notes_map, reconcile, fresh_run
 
+def _aligned(found, kept, scaled):
+    by = {id(k): s for k, s in zip(kept, scaled)}
+    return [by.get(id(p), []) for p in found]
+
 def run_all(paths, unit="unit", scan=None, refine=True):
     scan = scan or pipeline.scan_pages
     seen = {}
@@ -14,7 +18,12 @@ def run_all(paths, unit="unit", scan=None, refine=True):
             found = common.normalise(scan(p, progress))
             kept, dropped = page_filter.filter_pages(found)
             seen["skipped"] = seen.get("skipped", 0) + dropped
-            pages += units.to_rupees(kept)
+            index = paths.index(p)
+            seen.setdefault("raw", []).extend(units.to_rupees(found))
+            # dropped pages stay as blanks so page numbers match the source file
+            for n, (page, scaled) in enumerate(zip(found, _aligned(found, kept, units.to_rupees(kept)))):
+                seen.setdefault("docs", []).append((index, n + 1))
+                pages.append(scaled)
         seen["pages"] = pages
         return pages
 
@@ -26,6 +35,11 @@ def run_all(paths, unit="unit", scan=None, refine=True):
         pipeline.scan_pages = original
     notes = notes_map.read_notes(seen["pages"])
     notes_map.apply(result, notes)
+    import block_c
+    result["assets"] = block_c.read(seen["raw"])
+    for line in result["fill"].get("lines", []):
+        if line.get("page"):
+            line["file_index"], line["page"] = seen["docs"][line["page"] - 1]
     result["check"] = reconcile.check(result, printed_pbt(seen["pages"]))
     result["tax_pages_skipped"], result["from_notes"] = seen["skipped"], notes
     return result

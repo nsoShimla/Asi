@@ -139,7 +139,8 @@ def extract(pages, factor=None):
             joined = " ".join(c for c in cells if c)
             if _NOTFACE.search(joined): face = False
             elif _FACE.search(joined): face = True
-            tag = {"face": face, "seq": len(raw)}   # reading order
+            tag = {"face": face, "seq": len(raw), "page": pn + 1,   # reading order
+                   "statement": "Balance sheet" if is_bs else "Profit and loss" if is_pl else ""}
             # partners' salary and interest are shown again on the P&L: skip the capital schedule
             if re.match(r"\s*sch\w*[\s.:\-]*\d", joined, re.I):
                 capital = bool(re.search(r"partner.{0,3}s?.{0,3}capital", joined, re.I))
@@ -161,6 +162,7 @@ def extract(pages, factor=None):
             if cash_flow or _JUNK.search(label) or _NOT_ASI.search(label):
                 skipped += 1; continue
             amt, prev = _amounts(cells)
+            if len(cells) > 2 and re.fullmatch(r"[1-9]\d?", cells[1].strip()): tag["note"] = cells[1].strip()
             if code and amt is not None:
                 notes[code] = amt
             elif amt is not None and not is_bs and (is_pl or any(w in low for w in PL_WORDS)):
