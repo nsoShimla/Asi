@@ -35,12 +35,17 @@ def _page(page):
         out.append({"cells": cells})
     return out
 
+def _ocr_layer(page):
+    """A page-sized picture means the text under it was guessed by a scanner's OCR."""
+    area = page.width * page.height
+    return any((i["x1"] - i["x0"]) * (i["bottom"] - i["top"]) > 0.8 * area for i in page.images)
+
 def read(path):
     """One entry per page: a list of {'cells': [...]} rows, or None for a scanned page."""
     out = []
     with pdfplumber.open(str(path)) as pdf:
         for page in pdf.pages:
-            if len(page.chars) < MIN_CHARS:
+            if len(page.chars) < MIN_CHARS or _ocr_layer(page):
                 out.append(None); continue
             out.append(_page(page))
     return out

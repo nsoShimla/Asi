@@ -34,8 +34,7 @@ def work(job, path, name, unit, factor=None):
             r, note = run(path, unit=unit, refine=False, factor=factor, progress=job["progress"]), f"Page clean-up skipped: {e}"
         V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
         items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
-                  "value": v["value"], "source": v["source"],
-                  "lines": r["fill"]["lines"].get(c, [])}
+                  "value": v["value"], "source": v["source"]}
                  for c, v in filled.items() if not c.endswith(("_open", "_close"))]
         for i in items:
             i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
@@ -48,7 +47,8 @@ def work(job, path, name, unit, factor=None):
         if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
         result = {
             "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
-            "unmatched": unmatched, "excluded": r["fill"]["excluded"], "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+            "lines": r["fill"].get("lines", []),
+            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
             "scrutiny": r["scrutiny"], "pl": r["derived"]}
         os.makedirs(UNITS, exist_ok=True)
         saved = os.path.join(UNITS, unit + ".json")
@@ -59,11 +59,11 @@ def work(job, path, name, unit, factor=None):
                 from merge import merge
                 with open(saved) as f: old = json.load(f)
                 placed = old.get("manual", {})
-                splits = old.get("splits", {})
                 fresh = result["unmatched"]
+                lines = old.get("lines", []) + result["lines"]
                 result = merge(manual.strip(old), result)
+                result["lines"] = lines
                 result["unmatched"] = fresh
-                result["splits"] = splits
             result = learned.reuse(unit, result, placed, read)
         with open(saved, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
@@ -124,6 +124,15 @@ class H(BaseHTTPRequestHandler):
             from urllib.parse import urlparse, parse_qs
             unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
             return self.send(jobs.get(unit, {"state": "idle"}))
+        if p == "/workbook":
+            from urllib.parse import urlparse, parse_qs
+            from asi.workbook import build
+            unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+            file = os.path.join(UNITS, unit + ".json")
+            if unit and os.path.isfile(file):
+                with open(file) as f: result = json.load(f)
+                return self.send(build(result), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            return self.send({"error": "Saved unit not found."}, code=404)
         if p == "/codes": return self.send(manual.codes())
         if p == "/units":
             names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
@@ -149,11 +158,8 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 if jobs.get(unit, {}).get("state") in BUSY: return self.send({"error": "Wait for the scan to finish."}, code=409)
                 with open(saved) as f: result = json.load(f)
-                if self.path.startswith("/split?"):
-                    result = manual.split(result, str(body["source"]), list(body["lines"]))
-                else:
-                    result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
-                    learned.remember(unit, str(body["row"]), str(body.get("code", "")))
+                result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
+                learned.remember(unit, str(body["row"]), str(body.get("code", "")))
                 for path in (saved, LAST):
                     with open(path, "w") as f: json.dump(result, f, default=str)
                 if jobs.get(unit, {}).get("result"): jobs[unit]["result"] = result
@@ -162,7 +168,7 @@ class H(BaseHTTPRequestHandler):
         self.send(result)
 
     def do_POST(self):
-        if self.path.startswith(("/map?", "/split?")): return self.do_map()
+        if self.path.startswith("/map?"): return self.do_map()
         if not self.path.startswith("/scan"): return self.send({"error": "not found"}, code=404)
         size = int(self.headers.get("Content-Length", 0))
         from urllib.parse import urlparse, parse_qs
