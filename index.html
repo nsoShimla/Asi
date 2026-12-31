@@ -284,12 +284,13 @@ const upload=kind=>async e=>{
  own=safe(unit);history.replaceState(null,"",link(own));
  // balance sheet files are read last, so their figures win over the same item from another file
  files.sort((a,b)=>/balance/i.test(a.name)-/balance/i.test(b.name));
- const factor=kind?"":$("factor").value;
+ const factor=kind?"":$("factor").value;const batch="b"+Date.now();
  try{for(const [n,f] of files.entries()){
-   say(`Uploading ${f.name} (${n+1} of ${files.length})`);
-   const res=await fetch("/scan?kind="+kind+"&factor="+factor+"&name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
+   say(`Adding ${f.name} (${n+1} of ${files.length}) to the same document set`);
+   const last=n===files.length-1?"1":"0";
+   const res=await fetch("/scan?kind="+kind+"&factor="+factor+"&batch="+batch+"&last="+last+"&name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
    if(!res.ok){say((await res.json()).error,true);break}
-   if(!await poll())break;
+   const state=await res.json();if(last&&state.state!=="staged"){if(!await poll())break;}
   }
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";

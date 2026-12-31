@@ -71,6 +71,40 @@ def work(job, path, name, unit, factor=None):
         traceback.print_exc()
         job.update(state="error", error=str(e))
 
+def work_batch(job, paths, names, unit, factor=None):
+    """Scan all selected accounts PDFs together, then read notes before filling."""
+    try:
+        from run_all import run_all
+        from pipeline import ENTRIES
+        import base
+        r = run_all(paths, unit=unit, refine=False)
+        V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
+        items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
+                  "value": v["value"], "source": v["source"]}
+                 for c, v in filled.items() if not c.endswith(("_open", "_close"))]
+        for item in items:
+            item["previous"] = V.get(item["code"] + "_open") if item["code"].startswith("D_") else None
+            label, item["guide"] = base.guide(r["base"], item["code"])
+            item["name"] = item["name"] or label
+        unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
+        result = {"unit": unit, "file": "; ".join(names), "pages": r["pages"],
+                  "note": f"Combined {len(paths)} source files. Notes-to-accounts pass applied before schedule totals.",
+                  "items": items, "lines": r["fill"].get("lines", []),
+                  "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+                  "scrutiny": r["scrutiny"], "pl": r["derived"], "from_notes": r.get("from_notes", {})}
+        # The source bundle is authoritative for this run. Preserve manual map choices only.
+        os.makedirs(UNITS, exist_ok=True)
+        saved = os.path.join(UNITS, unit + ".json")
+        with lock:
+            if os.path.isfile(saved):
+                with open(saved) as f: old = json.load(f)
+                result["manual"] = old.get("manual", {})
+            with open(saved, "w") as f: json.dump(result, f, default=str)
+        job.update(state="done", result=result)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(state="error", error=str(e))
+
 def work_hr(job, path, name, unit):
     """HR upload: only the unit's HR part changes; accounts figures stay as saved."""
     try:
@@ -182,16 +216,34 @@ class H(BaseHTTPRequestHandler):
             return self.send({"error": "Choose a PDF or image (or Excel for HR) under 50 MB."}, code=400)
         factor = parse_qs(urlparse(self.path).query).get("factor", [""])[0]
         factor = int(factor) if factor in ("1", "1000", "100000", "10000000") else None
+        os.makedirs("data/samples", exist_ok=True)
+        body = self.rfile.read(size)
+        if not is_hr:
+            batch = safe(parse_qs(urlparse(self.path).query).get("batch", [""])[0])
+            last = parse_qs(urlparse(self.path).query).get("last", ["1"])[0] == "1"
+            batch_dir = os.path.join("data", "samples", "batches", unit, batch or "single")
+            os.makedirs(batch_dir, exist_ok=True)
+            path = os.path.join(batch_dir, f"{len(os.listdir(batch_dir)):02d}-{name}")
+            with open(path, "wb") as f: f.write(body)
+            if not last:
+                return self.send({"state": "staged", "file": name, "unit": unit})
+            paths = sorted(os.path.join(batch_dir, n) for n in os.listdir(batch_dir) if os.path.isfile(os.path.join(batch_dir, n)))
+            names = [os.path.basename(p).split("-", 1)[-1] for p in paths]
+            with lock:
+                if jobs.get(unit, {}).get("state") in BUSY:
+                    return self.send({"error": "A scan is already running for this unit."}, code=409)
+                job = jobs[unit] = {"state": "queued", "file": "; ".join(names), "unit": unit,
+                                    "progress": {"done": 0, "total": 0}}
+            threading.Thread(target=run_job, args=(job, work_batch, paths, names, unit, factor), daemon=True).start()
+            return self.send(job)
+        path = f"data/samples/hr-{unit}{ext}"
+        with open(path, "wb") as f: f.write(body)
         with lock:
             if jobs.get(unit, {}).get("state") in BUSY:
                 return self.send({"error": "A scan is already running for this unit."}, code=409)
             job = jobs[unit] = {"state": "queued", "file": name, "unit": unit,
                                 "progress": {"done": 0, "total": 0}}
-        os.makedirs("data/samples", exist_ok=True)
-        path = f"data/samples/{'hr' if is_hr else 'up'}-{unit}{ext}"
-        with open(path, "wb") as f: f.write(self.rfile.read(size))
-        args = (path, name, unit) + (() if is_hr else (factor,))
-        threading.Thread(target=run_job, args=(job, work_hr if is_hr else work) + args, daemon=True).start()
+        threading.Thread(target=run_job, args=(job, work_hr, path, name, unit), daemon=True).start()
         self.send(job)
 
 if __name__ == "__main__":

@@ -35,3 +35,18 @@ mineru_scan.scan(path) -> list[page]; page -> list[block]
   block = {'type':'text','page_idx':n,'text':...}
         | {'type':'table','page_idx':n,'table_body':'<table>…'}
         | {'cells':[...]}
+## Combined financial-PDF workflow (corrected)
+
+Upload the Balance Sheet and Form 3CD PDFs together in one selection. The browser stages
+all selected PDFs and starts one combined scan after the final file is uploaded. The server
+then runs the note-reading pass before final ASI item values are produced. Do not upload
+these source PDFs one at a time as separate runs if you want note breakdowns reconciled;
+select them together so they are treated as one document set.
+
+The notes pass now maps Note 15 cash components to D8, Note 14 trade receivables to D9,
+Notes 16+17 to D10, trade payables plus customer advances to D12, bank short-term
+borrowings to D13, and other current liabilities plus short-term provisions to D14.
+The ₹10 Note 15 rounding difference preserves the audited balance-sheet face total.
+Income-tax depreciation annexure pages are filtered out so asset schedule values do not
+enter Block F operating expenses. Employer EPF/ESI comes from the employee-benefit note,
+not employee contributions in Form 3CD clause 20(b).
