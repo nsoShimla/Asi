@@ -32,14 +32,24 @@ def _sum(code_cell, col="C"):
     return f"SUMIFS('Item-wise'!${col}$4:${col}$2000,'Item-wise'!$A$4:$A$2000,{code_cell})"
 
 def _lines(result):
-    """One row per ledger line; an item whose lines do not add up to it gets a single row."""
+    """Emit every source component. Differences remain visible as reconciliation rows."""
     by = {}
-    for l in result.get("lines", []): by.setdefault(l["code"], []).append(l)
+    for line in result.get("lines", []):
+        by.setdefault(line["code"], []).append(line)
     for item in result.get("items", []):
         code, value = item["code"], item.get("value") or 0
         lines = by.get(code, [])
-        if lines and abs(sum(l["amount"] or 0 for l in lines) - value) < 1:
-            for l in lines: yield code, l["particulars"], l["amount"], l.get("prev")
+        if lines:
+            line_sum = sum(float(line.get("amount") or 0) for line in lines)
+            for line in lines:
+                details = [line.get("particulars", "")]
+                for key, label in (("document", "Document"), ("note", "Note"), ("page", "Page"), ("source", "Source")):
+                    if line.get(key) not in (None, ""):
+                        details.append(f"{label}: {line[key]}")
+                yield code, " | ".join(str(x) for x in details if x), line.get("amount"), line.get("prev")
+            difference = float(value) - line_sum
+            if abs(difference) >= 0.01:
+                yield code, f"RECONCILIATION DIFFERENCE (item total minus listed source lines; verify): {difference:.2f}", difference, None
         else:
             yield code, item.get("source", ""), value, item.get("previous")
 
