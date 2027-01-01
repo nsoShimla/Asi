@@ -154,8 +154,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
             read.setdefault(c, []).append(r["particulars"])
             put(c, added[c], ", ".join(read[c]))
             out.setdefault("lines", []).append({"code": c, "particulars": r["particulars"],
-                                                "amount": v, "prev": big(r.get("prev")),
-                **{k: r[k] for k in ("page", "note", "statement") if r.get(k)}})
+                                                "amount": v, "prev": big(r.get("prev"))})
     for code, r in RULES.items():
         if r.get("source")=="pl_map" and code not in V:
             V[code] = sum(big(x["amount"]) or 0 for x in pl_rows if x.get("key")==r["key"])

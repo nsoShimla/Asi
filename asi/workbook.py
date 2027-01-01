@@ -11,7 +11,7 @@ def _font(**k): return Font(name="Arial", size=10, **k)
 
 def _sheet(wb, title, unit, head, widths):
     ws = wb.create_sheet(title)
-    ws.append([f"{unit} | ASI 2025-26 | FY 2025-26 | amounts in ₹ | {title}"]); ws.append([]); ws.append(head)
+    ws.append([f"{unit} | ASI schedule | {title} | amounts in Rs"]); ws.append([]); ws.append(head)
     for i, w in enumerate(widths): ws.column_dimensions["ABCDEFGHIJKLM"[i]].width = w
     for c in ws[3]:
         c.font, c.fill, c.alignment = _font(bold=True, color="FFFFFF"), HEAD, Alignment(wrap_text=True)
@@ -28,95 +28,44 @@ def _row(ws, values, inputs=()):
         if isinstance(c.value, (int, float)) and i > 1 or str(c.value).startswith("="): c.number_format = NUM
     return r
 
-def _sum(code_cell, col="C", d=False):
-    sheet, col = ("Work D", {"C": "D", "D": "C"}[col]) if d else ("Item-wise", "C")
-    return f"SUMIFS('{sheet}'!${col}$4:${col}$2000,'{sheet}'!$F$4:$F$2000,{code_cell})"
-
-TOTAL = PatternFill("solid", fgColor="DCE6F2")
-YELLOW = PatternFill("solid", fgColor="FFF2A8")
-
-def _grouped(wb, unit, title, head, widths, rows, names, money):
-    """ASI item heading, its entries, then a Total row. rows: (code, values for B..E, extra G.., flag)."""
-    ws = _sheet(wb, title, unit, head, widths)
-    groups = {}
-    for code, *rest in rows: groups.setdefault(code, []).append(rest)
-    for code, entries in groups.items():
-        r = _row(ws, [code.replace("_", ""), names.get(code, "")])
-        ws.cell(r, 2).font = _font(bold=True)
-        first = r + 1
-        for values, extra, flag in entries:
-            r = _row(ws, [None, *values, code, *extra])
-            if flag:
-                for c in ws[r]: c.fill = YELLOW
-        r = _row(ws, [None, "Total " + code.replace("_", "")] + [f"=SUM({c}{first}:{c}{r})" for c in money])
-        for c in ws[r]: c.font, c.fill = _font(bold=True), TOTAL
-    return ws
+def _sum(code_cell, col="C"):
+    return f"SUMIFS('Item-wise'!${col}$4:${col}$2000,'Item-wise'!$A$4:$A$2000,{code_cell})"
 
 def _lines(result):
-    """(code, entry, opening, closing, document, note/page, check). Blanks stay blank, never zero."""
+    """Emit every source component. Differences remain visible as reconciliation rows."""
     by = {}
     for line in result.get("lines", []):
         by.setdefault(line["code"], []).append(line)
     for item in result.get("items", []):
-        code = item["code"]
-        lines = by.get(code) or [{"particulars": item.get("source", ""), "amount": item.get("value"),
-                                  "prev": item.get("previous"), "missing": "Breakdown not captured"}]
-        for x in lines:
-            doc = " - ".join(v for v in (x.get("statement"), x.get("document") or result.get("file")) if v)
-            where = ", ".join(t for t in (f"Note {x['note']}" if x.get("note") else "",
-                                          f"p. {x['page']}" if x.get("page") else "") if t)
-            check = [x.get("missing")] + [f"Verify: {n} missing" for n, k in (("opening", "prev"), ("closing", "amount")) if x.get(k) is None]
-            yield code, x.get("particulars", ""), x.get("prev"), x.get("amount"), doc, where, "; ".join(c for c in check if c)
-        diff = []
-        for total, key in ((item.get("previous"), "prev"), (item.get("value"), "amount")):
-            have = [float(x[key]) for x in lines if x.get(key) is not None]
-            d = float(total) - sum(have) if isinstance(total, (int, float)) and have else 0
-            diff.append(round(d, 2) if abs(d) >= 0.01 else None)
-        if diff != [None, None]:
-            yield code, "RECONCILIATION DIFFERENCE (item total minus listed entries)", *diff, "", "", "Verify"
-
-def _work_c(wb, unit, assets, cs):
-    """Asset rows, then ASI item totals; Blk C links to the totals."""
-    head = [c.value for c in cs[3]]
-    ws = _sheet(wb, "Work C", unit, ["Asset", "ASI item (editable)"] + head[2:], [34, 10] + [15] * 11)
-    def formulas(r): return [f"=C{r}+D{r}+E{r}-F{r}"], [f"=H{r}+I{r}-J{r}", f"=C{r}-H{r}", f"=G{r}-K{r}"]
-    for a in assets:
-        r = ws.max_row + 1
-        gross, net = formulas(r)
-        _row(ws, [a["asset"], a["item"], a["opening"], a["revaluation"], a["addition"], a["deduction"], *gross,
-                  a["dep_start"], a["dep_year"], a["adjustment"], *net])
-    last = ws.max_row
-    ws.append([]); ws.append(["ASI item totals"])
-    top = ws.max_row + 1
-    for n in range(1, 14):
-        r = top + n - 1
-        if n == 11: v = [f"=SUM({c}{top + 1}:{c}{top + 9})" for c in "CDEFGHIJKLM"]
-        elif n == 13: v = [f"={c}{top}+{c}{top + 10}+{c}{top + 11}" for c in "CDEFGHIJKLM"]
-        else: v = [f"=SUMIF($B$4:$B${last},{n},{c}$4:{c}${last})" for c in "CDEFGHIJKLM"]
-        _row(ws, [cs.cell(3 + n, 2).value, n, *v])
-        for i, c in enumerate("CDEFGHIJKLM", 3):
-            cell = cs.cell(3 + n, i)
-            cell.value, cell.fill, cell.number_format = f"='Work C'!{c}{r}", PatternFill(), NUM
+        code, value = item["code"], item.get("value") or 0
+        lines = by.get(code, [])
+        if lines:
+            line_sum = sum(float(line.get("amount") or 0) for line in lines)
+            for line in lines:
+                details = [line.get("particulars", "")]
+                for key, label in (("document", "Document"), ("note", "Note"), ("page", "Page"), ("source", "Source")):
+                    if line.get(key) not in (None, ""):
+                        details.append(f"{label}: {line[key]}")
+                yield code, " | ".join(str(x) for x in details if x), line.get("amount"), line.get("prev")
+            difference = float(value) - line_sum
+            if abs(difference) >= 0.01:
+                yield code, f"RECONCILIATION DIFFERENCE (item total minus listed source lines; verify): {difference:.2f}", difference, None
+        else:
+            yield code, item.get("source", ""), value, item.get("previous")
 
 def build(result):
     unit = result.get("unit") or "Unit"
     names = {k: v.get("name", "") for k, v in json.load(open("data/entries.json", encoding="utf-8")).items()}
     wb = Workbook(); wb.remove(wb.active)
 
+    iw = _sheet(wb, "Item-wise", unit, ["ASI item (editable)", "Ledger line / source", "This year", "Previous year", "Name"], [20, 70, 18, 18, 50])
     hr = result.get("hr") or {}
-    manday = {x[0] for x in hr.get("rows", []) if x[5] is not None}
-    pl, bs = [], []
-    for code, text, prev, now, doc, where, check in _lines(result):
-        if code in manday: continue   # man-day record replaces the accounts figure in Block E
-        source = ", ".join(v for v in (doc, where) if v)
-        if code.startswith("D_"): bs.append((code, [text, prev, now, "; ".join(v for v in (source, check) if v)], [], check))
-        else: pl.append((code, [text, now, source, check], [prev], check))
+    for code, text, now, prev in _lines(result):
+        if any(x[0] == code and x[5] is not None for x in hr.get("rows", [])):
+            continue   # man-day record replaces the accounts figure in Block E
+        _row(iw, [code, text, now, prev, names.get(code, "")])
     for x in hr.get("rows", []):
-        if x[5] is not None: pl.append((x[0], [x[1], x[5], "HR data", "Man-day record"], [None], ""))
-    _grouped(wb, unit, "Item-wise", ["ASI item", "Ledger line", "Amount (₹)", "Source", "Note", "Place in (editable)", "Previous year (₹)"],
-             [12, 52, 18, 30, 62, 18, 18], pl, names, "C")
-    _grouped(wb, unit, "Work D", ["ASI item", "Ledger line", "Opening (₹)", "Closing (₹)", "Note", "Place in (editable)"],
-             [10, 52, 18, 18, 62, 18], bs, names, "CD")
+        if x[5] is not None: _row(iw, [x[0], "Man-day record", x[5], None, x[1]])
 
     lists = {"D": range(1, 18), "F": ["1", "2i", "2ii"] + [str(n) for n in range(3, 16)],
              "G": range(1, 13), "H": range(1, 25), "I": range(1, 8)}
@@ -139,7 +88,7 @@ def build(result):
                 elif block == "H" and n == 22: f = f"=SUM({L}{at['13']}:{L}{at['21']})"
                 elif block == "H" and n == 23: f = f"={L}{at['12']}+{L}{at['22']}"
                 elif block == "I" and n == 7: f = f"=SUM({L}{at['1']}:{L}{at['6']})"
-                else: f = "=" + _sum(f"$A{r}", col, block == "D")
+                else: f = "=" + _sum(f"$A{r}", col)
                 cells.append(f)
             _row(ws, [code, names.get(code, "")] + cells)
 
@@ -174,9 +123,6 @@ def build(result):
         _row(cs, [n, name] + v, need)
     _row(cs, ["", "Depreciation read from P&L (compare with column 9 total)", None, None, None, None, None, None, "=" + _sum('"C_13_dep"')])
 
-    if result.get("assets"):
-        _work_c(wb, unit, result["assets"], cs)
-
     js = _sheet(wb, "Blk J", unit, ["Sl.", "Product", "3 Code", "4 Unit", "5 Made", "6 Sold", "7 Gross sale", "8 GST", "9 Other tax", "10 Distributive", "11 Subsidy", "12 Net/unit", "13 Ex-factory"], [6, 30, 10, 8, 10, 10, 18, 14, 12, 16, 12, 10, 18])
     for n in range(1, 12):
         r = js.max_row + 1
@@ -205,9 +151,9 @@ def build(result):
     _row(sc, [5, "Net income", "=C7-'Blk F'!C13-'Blk F'!C14"])
     _row(sc, [6, "Profit", "=C8-'Blk E'!H13-'Blk E'!H14-'Blk E'!H15-'Blk E'!H16"])
 
-    np_ = _sheet(wb, "Decisions", unit, ["Ledger line", "Amount (₹)", "Source", "Why / what to decide", "Place in (choose)"], [48, 18, 28, 80, 18])
+    np_ = _sheet(wb, "Not placed", unit, ["Ledger line", "Reason", "This year", "Previous year"], [60, 60, 18, 18])
     for g in result.get("unmatched", []):
-        _row(np_, [g.get("item"), g.get("amount"), result.get("file"), g.get("why"), None], [5])
+        _row(np_, [g.get("item"), g.get("why"), g.get("amount"), g.get("previous")], [1])
 
     ck = _sheet(wb, "Checks", unit, ["Check", "Schedule", "Audited accounts (type in)", "Difference"], [50, 20, 26, 18])
     for name, f in [("Total current assets, closing", "='Blk D'!D14"), ("Total current liabilities, closing", "='Blk D'!D18"),
@@ -219,14 +165,10 @@ def build(result):
 
     lg = _sheet(wb, "Legend", unit, ["Colour", "Meaning"], [20, 100])
     _row(lg, ["No fill", "Figure read from the files, or a formula on them"])
-    _row(lg, ["Yellow", "Assumption or difference: confirm before filing"])
-    lg.cell(lg.max_row, 1).fill = YELLOW
-    _row(lg, ["Grey", "Not applicable in the form"])
-    lg.cell(lg.max_row, 1).fill = PatternFill("solid", fgColor="BFBFBF")
     _row(lg, ["Orange", "Not read by the tool: enter it"], [1])
-    _row(lg, ["Note", "To move a ledger line, change its Place in code (column F) on Item-wise or Work D, inside an item group; the blocks follow. Check every figure before filing."])
+    _row(lg, ["Note", "To move a ledger line, change its ASI item code on Item-wise; the blocks follow. Check every figure before filing."])
 
-    order = ["Legend"] + [f"Blk {c}" for c in "ABCDEFGHIJKL"] + ["Scrutiny", "Part II", "Decisions", "Item-wise"] + (["Work C"] if result.get("assets") else []) + ["Work D", "Checks"]
+    order = ["Legend"] + [f"Blk {c}" for c in "ABCDEFGHIJKL"] + ["Scrutiny", "Part II", "Item-wise", "Not placed", "Checks"]
     wb._sheets = [wb[n] for n in order]
     out = io.BytesIO(); wb.save(out)
     return out.getvalue()

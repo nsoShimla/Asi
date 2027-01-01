@@ -95,7 +95,6 @@ function excel(r){
  const wb=XLSX.utils.book_new();
  const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
  add("Schedule",[["Item","Name","Value","Previous year","Read from","Update"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source,upd(i)])]);
- add("Item-wise",[["ASI item","Original source entry","Opening balance / previous year","Closing balance / this year","Source document","Note / page","Verification"],...r.items.flatMap(i=>trace(r,i).map(x=>[i.code,...x]))]);
  add("Map by hand",[["Row in scan","Reason"],...r.unmatched.map(g=>[g.item,g.why])]);
  add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
  add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
@@ -114,22 +113,6 @@ const BS=[["Fixed assets",i=>code(i,/^C_/)&&i.code!=="C_13_dep"],["Stock",i=>cod
 const PL=[["Sales",i=>code(i,/^J_/)],["Other income",i=>code(i,/^G_/)],["Materials and inputs",i=>code(i,/^[HI]_/)],
  ["Employees",i=>code(i,/^E_/)],["Interest and land rent",i=>code(i,/^F_(9|10)$/)],["Depreciation",i=>i.code==="C_13_dep"],
  ["Other expenses",i=>code(i,/^F_/)],["Other items",()=>true]];
-// one row per source entry; blanks stay blank, never zero
-function trace(r,i){
- const has=v=>v!==null&&v!==undefined&&v!=="";
- const own=(r.lines||[]).filter(x=>x.code===i.code);
- const lines=own.length?own:[{particulars:i.source,amount:i.value,prev:i.previous,missing:"Breakdown not captured"}];
- const rows=lines.map(x=>[x.particulars??"",x.prev??"",x.amount??"",[x.statement,x.document||r.file].filter(Boolean).join(" - "),
-  [x.note?"Note "+x.note:"",x.page?"p. "+x.page:""].filter(Boolean).join(", "),
-  [x.missing,!has(x.prev)&&"Verify: opening missing",!has(x.amount)&&"Verify: closing missing"].filter(Boolean).join("; ")]);
- const add=k=>{const v=lines.map(x=>x[k]).filter(has);return v.length?v.reduce((t,n)=>t+Number(n),0):""};
- const part=["prev","amount"].some(k=>lines.some(x=>!has(x[k])))?"Partial: blank entries not counted":"";
- const s=[add("prev"),add("amount")],c=[i.previous??"",i.value??""];
- rows.push(["Total of entries",...s,"","",part],["Compiled item total",...c,"","",""]);
- const d=c.map((v,k)=>has(v)&&has(s[k])&&Math.abs(v-s[k])>=.01?v-s[k]:"");
- if(d.some(has))rows.push(["Difference (compiled minus entries)",...d,"","","Verify"]);
- return rows;
-}
 function ledger(items,groups,prevYear){
  const left=new Set(items);
  return groups.map(([title,match])=>{
@@ -138,11 +121,12 @@ function ledger(items,groups,prevYear){
   const sum=k=>rows.filter(i=>!i.code.startsWith("J_")||i.code.endsWith("_G")).reduce((t,i)=>t+(Number(i[k])||0),0);
   const head=["Item","Name","This year",...(prevYear?["Previous year","Change"]:[]),"Read from","Update"];
   const body=rows.map(i=>{
-   const r=window.currentResult,n=(r.lines||[]).filter(x=>x.code===i.code).length;
-   const heads=["Original source entry",...(prevYear?["Opening balance","Closing balance"]:["Previous year","This year"]),"Source document","Note / page","Verification"];
-   const detail=`<details class="source-trace"><summary>${n?`View all ${n} source entries`:"Source information"}</summary>`+
-    table(heads,trace(r,i).map(x=>tr(x[0],num(x[1]===""?null:x[1]),num(x[2]===""?null:x[2]),...x.slice(3))))+"</details>";
-   return `<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr><tr><td></td><td colspan="${head.length-1}">${detail}</td></tr>`;
+   const sourceLines=(window.currentResult?.lines||[]).filter(x=>x.code===i.code);
+   const detail=sourceLines.length?`<details class="source-trace"><summary>View all ${sourceLines.length} source entries</summary>`+
+    table(["Original entry / ledger","Amount (₹)","Document","Note","Page"],sourceLines.map(x=>tr(x.particulars??"",num(x.amount),x.document??x.source_document??"",x.note??"",x.page??"")))+
+    `<p><strong>Listed source total:</strong> ${num(sourceLines.reduce((v,x)=>v+(Number(x.amount)||0),0))}</p></details>`:
+    `<details class="source-trace"><summary>Source information</summary><p>${esc(i.source||"No source detail recorded")}</p><p>Detailed source lines were not supplied by extraction. Verify the original document before accepting this amount.</p></details>`;
+   return `<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}${detail}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr>`;
   });
   body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td><td class="n">${num(sum("value")-sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
   return `<section><h2>${title} (${rows.length} items)</h2>`+table(head,body)+"</section>";

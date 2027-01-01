@@ -1,7 +1,6 @@
 """Read note schedules before mapping face totals. All values are full rupees."""
 import re
 from .common import row
-from extract import _amounts, _split_row
 
 # P&L note rows. Keep patterns narrow: do not treat employee contributions as employer cost.
 RULES = [
@@ -20,13 +19,13 @@ _HEADS = re.compile(
 
 
 def read_notes(pages):
-    found, section, note = {}, "", ""
+    found, section = {}, ""
     # Separate balance-sheet note values by their printed note heading.  The current
     # year amount is the first monetary column; note headings, not fuzzy row matches,
     # determine the ASI destination.
     note_values = {"D_8": [], "D_9": [], "D_10": [], "D_12": [], "D_13": [], "D_14": []}
     section_totals = {}
-    for pn, page in enumerate(pages):
+    for page in pages:
         for block in page:
             text = block.get("text") or " ".join(block.get("cells", []))
             label, amount = row(block)
@@ -36,16 +35,11 @@ def read_notes(pages):
                          or "current assets" in text.lower() or "current liabilities" in text.lower()
                          or "borrowing" in text.lower()):
                 section = head[0].lower()
-                number = re.search(r"\bnote\s*(?:no\.?)?\s*[-:]?\s*(\d{1,2})\b|^\s*(\d{1,2})[.\s]+(?=[A-Za-z])", text, re.I)
-                note = (number[1] or number[2]) if number else ""
                 if "raw material" in section: section = "raw material"
                 if not amount: continue
             if not label or amount is None:
                 continue
             low = label.strip().lower()
-            cells = _split_row(block.get("cells") or [])
-            meta = {"prev": _amounts(cells)[1] if cells else None, "note": note,
-                    "page": pn + 1, "statement": "Notes to accounts"}
             if re.match(r"^(total|grand total)\b", low):
                 key = ("D_10" if ("short-term loans" in section or "short term loans" in section or "other current assets" in section)
                        else "D_14" if ("other current liabilities" in section or "short-term provisions" in section or "short term provisions" in section)
@@ -59,29 +53,29 @@ def read_notes(pages):
             # Note 15: cash and cash equivalents. Individual accounts are retained;
             # total may differ by a few rupees because of rounding.
             if "advances from customer" in low or "advance from customer" in low:
-                note_values["D_12"].append((label, amount, meta))
+                note_values["D_12"].append((label, amount))
             elif "cash" in section and ("hand" in low or "deposit" in low or "bank" in low or "sbi" in low):
-                note_values["D_8"].append((label, amount, meta))
+                note_values["D_8"].append((label, amount))
             elif "trade receivables" in section and ("trade receivable" in low or "debtor" in low):
-                note_values["D_9"].append((label, amount, meta))
+                note_values["D_9"].append((label, amount))
             elif "short-term loans" in section or "short term loans" in section:
                 if any(x in low for x in ("advance recoverable", "advances recoverable", "gst recoverable", "balance with revenue", "advance tax")):
-                    note_values["D_10"].append((label, amount, meta))
+                    note_values["D_10"].append((label, amount))
             elif "other current assets" in section:
-                note_values["D_10"].append((label, amount, meta))
+                note_values["D_10"].append((label, amount))
             elif "trade payables" in section:
                 if "trade payable" in low:
-                    note_values["D_12"].append((label, amount, meta))
+                    note_values["D_12"].append((label, amount))
             elif "short-term borrowing" in section or "short term borrowing" in section:
                 if "bank" in low or "borrowing" in low:
-                    note_values["D_13"].append((label, amount, meta))
+                    note_values["D_13"].append((label, amount))
             elif "other current liabilities" in section:
                 if "advances from customer" in low or "advance from customer" in low:
-                    note_values["D_12"].append((label, amount, meta))
+                    note_values["D_12"].append((label, amount))
                 else:
-                    note_values["D_14"].append((label, amount, meta))
+                    note_values["D_14"].append((label, amount))
             elif "short-term provisions" in section or "short term provisions" in section:
-                note_values["D_14"].append((label, amount, meta))
+                note_values["D_14"].append((label, amount))
 
             for i, (sec, pattern, code) in enumerate(RULES):
                 if section.startswith(sec) and re.fullmatch(pattern, label.strip(), re.I):
@@ -92,8 +86,8 @@ def read_notes(pages):
     for (code, _, _), amount in found.items(): out[code] = round(out.get(code, 0) + amount)
     for code, lines in note_values.items():
         if lines:
-            out[code] = round(section_totals[code] if code == "D_10" and code in section_totals else sum(v for _, v, _ in lines))
-            out[code + "_lines"] = [{"particulars": n, "amount": v, **m} for n, v, m in lines]
+            out[code] = round(section_totals[code] if code == "D_10" and code in section_totals else sum(v for _, v in lines))
+            out[code + "_lines"] = [{"particulars": n, "amount": v} for n, v in lines]
     # D10 is the sum of Note 16 and Note 17; each note's printed total is authoritative.
     if "D_10" in section_totals:
         out["D_10"] = round(section_totals["D_10"])
@@ -120,13 +114,8 @@ def apply(result, values):
     # Keep line-level provenance visible for D8 and other note-derived items.
     for code, lines in values.items():
         if code.endswith("_lines"):
-            base = code[:-6]
-            # the note breakdown replaces the face line, so nothing is listed twice
-            result["fill"]["lines"] = [x for x in result["fill"].get("lines", []) if x["code"] != base]
-            prevs = [x.get("prev") for x in lines]
-            if base + "_open" not in V and None not in prevs: V[base + "_open"] = round(sum(prevs))
             for line in lines:
-                result["fill"].setdefault("lines", []).append({"code": base, **line})
+                result["fill"].setdefault("lines", []).append({"code": code[:-6], **line, "prev": None})
     build_totals(V)
     result["fill"]["warnings"] = [w for w in result["fill"]["warnings"] if w["item"] != "P&L"]
     result["derived"], result["scrutiny"] = derive_pl(V), scrutiny(V)
