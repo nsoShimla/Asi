@@ -2,7 +2,7 @@ from .engine import big
 
 def scrutiny(V):
     g = lambda k: big(V.get(k)) or 0
-    tin  = (g("F_1")+g("F_2i")+g("F_2ii")+g("F_3")+g("F_4")+g("F_6")+g("F_7")
+    tin  = (g("F_1")+g("F_2i")+g("F_2ii")+g("F_3")+g("F_4")+g("F_5")+g("F_6")+g("F_7")
             +g("F_8")+g("F_11")+g("H_23")+g("I_7"))
     tout = (g("J_12_G")-(g("J_12_H")+g("J_12_I")+g("J_12_J")-g("J_12_K"))
             +(g("D_6_close")-g("D_6_open"))

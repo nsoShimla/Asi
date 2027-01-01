@@ -19,6 +19,25 @@ _HEADS = re.compile(
     r"other current liabilities|short.?term provisions", re.I)
 
 
+# face statements and other headings end a note, so their rows are never added to it
+_FACE_PAGE = re.compile(r"equity (?:and|&) liabilities|earnings? per (?:equity )?share", re.I)
+_END_NOTE = re.compile(r"^\s*(?:[ivx\d]+[.)]\s*)?(?:balance sheet|statement of profit|non.?current|current assets$|"
+                       r"property,? plant|inventories|equity|share capital|reserves|revenue from|cash flow)", re.I)
+
+def _once(lines):
+    """Drop a line read twice, and a subtotal that repeats the lines beside it."""
+    kept, seen = [], set()
+    for n, v, m in lines:
+        key = (re.sub(r"\W", "", n.lower()), v)
+        if key not in seen:
+            seen.add(key); kept.append((n, v, m))
+    for x in sorted(kept, key=lambda x: -abs(x[1])):
+        rest = [y[1] for y in kept if y is not x]
+        named = re.search(r"^(sub.?total|trade receivables?|sundry debtors)\b", x[0].strip(), re.I)
+        if named and x[1] and rest and abs(sum(rest) - x[1]) <= 2:
+            return [y for y in kept if y is not x]
+    return kept
+
 def read_notes(pages):
     found, section, note = {}, "", ""
     # Separate balance-sheet note values by their printed note heading.  The current
@@ -27,6 +46,9 @@ def read_notes(pages):
     note_values = {"D_8": [], "D_9": [], "D_10": [], "D_12": [], "D_13": [], "D_14": []}
     section_totals = {}
     for pn, page in enumerate(pages):
+        if _FACE_PAGE.search(" ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or []))) for b in page)):
+            section = ""
+            continue
         for block in page:
             text = block.get("text") or " ".join(block.get("cells", []))
             label, amount = row(block)
@@ -40,9 +62,13 @@ def read_notes(pages):
                 note = (number[1] or number[2]) if number else ""
                 if "raw material" in section: section = "raw material"
                 if not amount: continue
+            if not head and _END_NOTE.search(label or text):
+                section = ""
+                continue
             if not label or amount is None:
                 continue
             low = label.strip().lower()
+            if 2000 <= amount <= 2099 and re.search(r"as at|march|year", low): continue
             cells = _split_row(block.get("cells") or [])
             meta = {"prev": _amounts(cells)[1] if cells else None, "note": note,
                     "page": pn + 1, "statement": "Notes to accounts"}
@@ -91,6 +117,7 @@ def read_notes(pages):
     out = {}
     for (code, _, _), amount in found.items(): out[code] = round(out.get(code, 0) + amount)
     for code, lines in note_values.items():
+        lines = _once(lines)
         if lines:
             out[code] = round(section_totals[code] if code == "D_10" and code in section_totals else sum(v for _, v, _ in lines))
             out[code + "_lines"] = [{"particulars": n, "amount": v, **m} for n, v, m in lines]
@@ -115,6 +142,12 @@ def apply(result, values):
         # due to rounding. Preserve the audited face total within that tolerance.
         if code == "D_8" and V.get("D_8") is not None and abs(int(V["D_8"]) - int(value)) <= 10:
             value = int(V["D_8"])
+        if code == "E_10":   # a subtotal code is rebuilt from E_4..E_9: keep salaries in E_8
+            paid = any(x["code"] in ("E_4", "E_8") and "salar" in x.get("particulars", "").lower()
+                       for x in result["fill"].get("lines", []))
+            if not paid and any(V.get(k) for k in ("E_4", "E_5", "E_7", "E_8", "E_9")):
+                code = "E_8"
+                value += int(V.get("E_8") or 0)
         V[code] = value
         result["fill"]["filled"][code] = {"value": value, "source": "balance-sheet face total + note breakdown" if code == "D_8" else "notes to accounts"}
     # Keep line-level provenance visible for D8 and other note-derived items.

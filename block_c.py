@@ -3,7 +3,7 @@ A row is accepted only when its own arithmetic agrees, so tax annexures and misr
 import re
 
 # first match wins
-KINDS = [(12, r"capital work|cwip"), (2, r"land (develop|improv)"), (1, r"\bland\b"), (3, r"building|shed|road|borewell"),
+KINDS = [(12, r"capital work|cwip"), (2, r"land (develop|improv)"), (1, r"\bland\b"), (3, r"building|\bsheds?\b|\broads?\b|borewell"),
          (6, r"pollution|effluent|\betp\b"), (8, r"software"), (7, r"computer|laptop|server|mobile|telephone"),
          (5, r"vehicle|\bcar\b|truck|scooter|motor ?cycle|fork ?lift"), (9, r"patent|trade ?mark|goodwill|research|licen"),
          (4, r"plant|machin|tool|\bdies?\b|electric|\blab|equipment(?!.*office)|generator"), (10, r".")]
@@ -59,7 +59,7 @@ def read(pages):
 
 
 _PAGE = r"balance sheet|property,? plant|fixed assets|tangible assets|capital work"
-_NOT_ASSET = r"depreciat|amorti|repair|rent|loan|advance|payable|sale|purchase|profit|loss|expense|insurance|deposit|income"
+_NOT_ASSET = r"finished|goods|stock|inventor|depreciat|amorti|repair|rent|loan|advance|payable|sale|purchase|profit|loss|expense|insurance|deposit|income"
 _TAX = r"written down value|block of assets|rate of depreciation|depreciation rate|put to use"
 
 def tax_page(page):

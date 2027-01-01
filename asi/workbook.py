@@ -222,7 +222,7 @@ def build(result):
         _row(p2, list(row), [i + 1 for i, v in enumerate(row) if v is None])
 
     sc = _sheet(wb, "Scrutiny", unit, ["No.", "Item", "Amount"], [6, 50, 22])
-    f_in = "+".join(f"'Blk F'!C{r}" for r in (4, 5, 6, 7, 8, 10, 11, 12, 15))
+    f_in = "+".join(f"'Blk F'!C{r}" for r in (4, 5, 6, 7, 8, 9, 10, 11, 12, 15))
     _row(sc, [1, "Total input", f"={f_in}+'Blk H'!C26+'Blk I'!C10"])                       # 4
     _row(sc, [2, "Total output", "='Blk J'!M15+('Blk D'!D9-'Blk D'!C9)+SUM('Blk G'!C4:C7)+SUM('Blk G'!C9:C11)+'Blk G'!C14+'Blk F'!C11"])  # 5
     _row(sc, [3, "Gross value added", "=C5-C4"])
