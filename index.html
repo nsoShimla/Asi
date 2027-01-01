@@ -35,6 +35,7 @@ tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 @media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 .blink{animation:blink 1s steps(2,jump-none) infinite}tr.blink td,p.blink{background:#fbdcd8;color:#7d1d14;font-weight:600}
 @keyframes blink{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.blink{animation:none}}
+tr.match td{background:#c6efce;color:#000}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><select id="factor" aria-label="Figures in"><option value="">Unit: Auto</option><option value="1">Rupees</option><option value="1000">Thousands</option><option value="100000">Lakhs</option><option value="10000000">Crores</option></select><label class="btn">Upload scans<input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
@@ -142,7 +143,8 @@ function ledger(items,groups,prevYear){
    const heads=["Original source entry",...(prevYear?["Opening balance","Closing balance"]:["Previous year","This year"]),"Source document","Note / page","Verification"];
    const detail=`<details class="source-trace"><summary>${n?`View all ${n} source entries`:"Source information"}</summary>`+
     table(heads,trace(r,i).map(x=>tr(x[0],num(x[1]===""?null:x[1]),num(x[2]===""?null:x[2]),...x.slice(3))))+"</details>";
-   return `<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr><tr><td></td><td colspan="${head.length-1}">${detail}</td></tr>`;
+   const t=trace(r,i),ok=n>0&&!t.some(x=>String(x[0]).startsWith("Difference"))&&!t.slice(0,n).some(x=>x[5]);
+   return `<tr class="entry${ok?" match":""}"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr><tr><td></td><td colspan="${head.length-1}">${detail}</td></tr>`;
   });
   body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td><td class="n">${num(sum("value")-sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
   return `<section><h2>${title} (${rows.length} items)</h2>`+table(head,body)+"</section>";

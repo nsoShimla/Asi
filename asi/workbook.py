@@ -2,6 +2,7 @@
 import io, json
 import figures
 import analyse
+import final
 import rulebook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl import Workbook
@@ -269,6 +270,8 @@ def build(result):
         mr.append([code.replace("_", " "), rule["page"], rule["text"][:32000]])
         for cell in mr[mr.max_row]: cell.font, cell.alignment = _font(), Alignment(wrap_text=True, vertical="top")
 
+    final.add(wb, unit, result.get("items", []), result.get("lines", []))
+
     lg = _sheet(wb, "Legend", unit, ["Colour", "Meaning"], [20, 100])
     _row(lg, ["No fill", "Figure read from the files, or a formula on them"])
     _row(lg, ["Yellow", "Assumption or difference: confirm before filing"])
@@ -278,7 +281,7 @@ def build(result):
     _row(lg, ["Orange", "Not read by the tool: enter it"], [1])
     _row(lg, ["Note", "To move a ledger line, change its Place in code (column F) on Item-wise or Work D, inside an item group; the blocks follow. Check every figure before filing."])
 
-    order = (["Analysis"] if result.get("figures") else []) + ["Legend"] + [f"Blk {c}" for c in "ABCDEFGHIJKL"] + ["Scrutiny", "Part II", "Decisions", "Item-wise"] + (["Work C"] if result.get("assets") else []) + ["Work D", "Checks", "Manual rules"] + (["All figures"] if result.get("figures") else [])
+    order = ["Final table"] + (["Analysis"] if result.get("figures") else []) + ["Legend"] + [f"Blk {c}" for c in "ABCDEFGHIJKL"] + ["Scrutiny", "Part II", "Decisions", "Item-wise"] + (["Work C"] if result.get("assets") else []) + ["Work D", "Checks", "Manual rules"] + (["All figures"] if result.get("figures") else [])
     wb._sheets = [wb[n] for n in order]
     out = io.BytesIO(); wb.save(out)
     return out.getvalue()

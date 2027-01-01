@@ -37,6 +37,7 @@ def read(pages):
     """pages: [[{'cells': [...]} or {'text': ...}]] already in rupees. Returns (rows, unread)."""
     rows, unread, seen = [], [], set()
     for pn, page in enumerate(pages, 1):
+        if tax_page(page): continue
         for block in page:
             cells = [str(c).strip() for c in block.get("cells") or []]
             at = next((i for i, c in enumerate(cells) if re.search(r"[A-Za-z]{3}", c)), None)
@@ -59,6 +60,13 @@ def read(pages):
 
 _PAGE = r"balance sheet|property,? plant|fixed assets|tangible assets|capital work"
 _NOT_ASSET = r"depreciat|amorti|repair|rent|loan|advance|payable|sale|purchase|profit|loss|expense|insurance|deposit|income"
+_TAX = r"written down value|block of assets|rate of depreciation|depreciation rate|put to use"
+
+def tax_page(page):
+    """Income-tax depreciation tables: their values are not the book values Block C needs."""
+    cells = [str(c).strip() for b in page for c in (b.get("cells") or [b.get("text", "")])]
+    return bool(re.search(_TAX, " ".join(cells), re.I)) or sum(bool(re.fullmatch(r"\d{1,2}(\.\d+)?\s?%", c)) for c in cells) >= 2
+
 _TOTAL = r"property,? ?plant|tangible assets|fixed assets|total"
 
 def from_balance(pages, rows):
@@ -69,7 +77,7 @@ def from_balance(pages, rows):
     new, seen = [], set()
     for pn, page in enumerate(pages, 1):
         whole = " ".join(str(c) for b in page for c in (b.get("cells") or [b.get("text", "")]))
-        if not re.search(_PAGE, whole, re.I) or re.search(r"cash flow", whole, re.I): continue
+        if tax_page(page) or not re.search(_PAGE, whole, re.I) or re.search(r"cash flow", whole, re.I): continue
         for block in page:
             cells = _split_row(block.get("cells") or [])
             if not cells: continue
