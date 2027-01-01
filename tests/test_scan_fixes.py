@@ -33,5 +33,17 @@ class T(unittest.TestCase):
         V = {"E_10": 455162470}; build_totals(V)
         self.assertEqual(V["E_10"], 455162470)
 
+    def test_ocr_glue_rejected(self):
+        self.assertEqual(_amounts(["X", "171684819396627.3", "1024"]), (None, None))
+
+    def test_ageing_schedule_skipped(self):
+        e = extract([page(["Trade Payables ageing schedule for the year ended 31st March, 2025"],
+                          ["Total", "81,82,498.36"])])
+        self.assertFalse(any("ageing" in r["particulars"].lower() for r in e["pl_rows"]))
+
+    def test_intangible_amortisation_kept(self):
+        with open("data/base.json", encoding="utf-8") as f: place = base.placer(json.load(f))
+        self.assertIsNone(place("Amortisation of intangible assets"))
+
 if __name__ == "__main__":
     unittest.main()

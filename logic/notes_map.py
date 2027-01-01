@@ -35,7 +35,7 @@ def read_notes(pages):
                          or "trade receivable" in text.lower() or "trade payable" in text.lower()
                          or "current assets" in text.lower() or "current liabilities" in text.lower()
                          or "borrowing" in text.lower()):
-                section = head[0].lower()
+                section = re.sub(r"[-\u2013\s]+", " ", head[0].lower())
                 number = re.search(r"\bnote\s*(?:no\.?)?\s*[-:]?\s*(\d{1,2})\b|^\s*(\d{1,2})[.\s]+(?=[A-Za-z])", text, re.I)
                 note = (number[1] or number[2]) if number else ""
                 if "raw material" in section: section = "raw material"
@@ -47,8 +47,8 @@ def read_notes(pages):
             meta = {"prev": _amounts(cells)[1] if cells else None, "note": note,
                     "page": pn + 1, "statement": "Notes to accounts"}
             if re.match(r"^(total|grand total)\b", low):
-                key = ("D_10" if ("short-term loans" in section or "short term loans" in section or "other current assets" in section)
-                       else "D_14" if ("other current liabilities" in section or "short-term provisions" in section or "short term provisions" in section)
+                key = ("D_10" if ("short term loans" in section or "other current assets" in section)
+                       else "D_14" if ("other current liabilities" in section or "short term provisions" in section)
                        else "D_8" if "cash" in section else "D_9" if "trade receivables" in section
                        else "D_12" if "trade payables" in section else "D_13" if "borrowing" in section else None)
                 if key: section_totals[key] = section_totals.get(key, 0) + amount
@@ -64,7 +64,7 @@ def read_notes(pages):
                 note_values["D_8"].append((label, amount, meta))
             elif "trade receivables" in section and ("trade receivable" in low or "debtor" in low):
                 note_values["D_9"].append((label, amount, meta))
-            elif "short-term loans" in section or "short term loans" in section:
+            elif "short term loans" in section:
                 if any(x in low for x in ("advance recoverable", "advances recoverable", "gst recoverable", "balance with revenue", "advance tax")):
                     note_values["D_10"].append((label, amount, meta))
             elif "other current assets" in section:
@@ -72,7 +72,7 @@ def read_notes(pages):
             elif "trade payables" in section:
                 if "trade payable" in low:
                     note_values["D_12"].append((label, amount, meta))
-            elif "short-term borrowing" in section or "short term borrowing" in section:
+            elif "short term borrowing" in section:
                 if "bank" in low or "borrowing" in low:
                     note_values["D_13"].append((label, amount, meta))
             elif "other current liabilities" in section:
@@ -80,7 +80,7 @@ def read_notes(pages):
                     note_values["D_12"].append((label, amount, meta))
                 else:
                     note_values["D_14"].append((label, amount, meta))
-            elif "short-term provisions" in section or "short term provisions" in section:
+            elif "short term provisions" in section:
                 note_values["D_14"].append((label, amount, meta))
 
             for i, (sec, pattern, code) in enumerate(RULES):

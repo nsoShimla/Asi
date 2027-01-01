@@ -37,13 +37,14 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, facto
     place = base.placer(rules)
     kept = []
     for r in ext["pl_rows"]:
+        rule = place(r["particulars"])
+        if rule and rule[0] == "skip" and r["particulars"].strip().lower() not in ("sale", "sales"):
+            ext["skipped"] += 1; continue
+        if rule and rule[0] == "item":
+            r["destination"] = rule[1]
+            kept.append(r); continue
         hit = match(r["particulars"])
         if hit: r["destination"] = hit["item"]
-        else:
-            rule = place(r["particulars"])
-            if rule and rule[0] == "skip" and r["particulars"].strip().lower() not in ("sale", "sales"):
-                ext["skipped"] += 1; continue
-            if rule and rule[0] != "skip": r["destination"] = rule[1]
         kept.append(r)
     ext["pl_rows"] = kept
     # a total that does not add up is reported; its lines stay, to be checked

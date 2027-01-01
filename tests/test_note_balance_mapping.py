@@ -34,4 +34,12 @@ class NoteBalanceMapping(unittest.TestCase):
         self.assertEqual(vals["D_13"], 95501860)
         self.assertEqual(vals["D_14"], 42748710)
 
+    def test_no_current_liability_from_noncurrent(self):
+        pages = [
+          [c("Property, Plant and Equipment"), c("Total", "1,33,77,647.27")],
+          [c("Deferred Tax Assets (net)"), c("Total", "2,24,25,296.81")],
+          [c("Long-term loans and advances"), c("Total", "12,27,140.50")],
+        ]
+        self.assertNotIn("D_14", read_notes(to_rupees(pages)))
+
 if __name__ == "__main__": unittest.main()

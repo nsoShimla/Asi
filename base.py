@@ -6,7 +6,8 @@ NODE, FILE = "asi_2025_26", "data/base.json"
 KEYS = ("synonyms", "nonItemRules", "items",
         "entries", "blockChecks", "finalSchedule", "manualFAQ")   # never units/portal: those hold unit data
 # balance-sheet wording: P&L placement patterns must not touch these rows
-_BALANCE = re.compile(r"payable|receivable|advance|deposit|accrued|outstanding|prepaid|creditor|debtor|provision for|claim", re.I)
+_BALANCE = re.compile(r"payable|receivable|advance|deposit|accrued|outstanding|prepaid|creditor|debtor|provision for|claim|"
+                      r"property,? plant|plant (?:&|and) equipment|deferred tax|long.?term loans|^intangible|non[ -]?current", re.I)
 
 def load():
     try:
@@ -41,8 +42,14 @@ def placer(data):
     def place(label):
         for pattern, kind, out in fixed:
             if re.search(pattern, label.lower()): return kind, out
-        if _BALANCE.search(label): return None
+        if _BALANCE.search(label) and not re.search(r"depreciation|amorti", label, re.I):   # only the ageing and non-current exclusions apply
+            for key in ("AGEING", "NONCURRENT"):
+                v = data["nonItemRules"].get(key)
+                if v and re.search(v["match"], label.lower()): return "skip", v["name"]
+            return None
         for _, kind, out, pattern in rules:
+            # "intangible" must not drop an amortisation line
+            if out.startswith("Non-current") and re.search(r"depreciation|amorti", label, re.I): continue
             if re.search(pattern, label.lower()): return kind, out
     return place
 

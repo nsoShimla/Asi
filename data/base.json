@@ -10,6 +10,7 @@
    "stock of packing material"
   ],
   "D_10": [
+   "other current assets",
    "advance to suppliers",
    "advances recoverable",
    "prepaid expenses",
@@ -43,6 +44,9 @@
    "short term borrowings"
   ],
   "D_14": [
+   "other current liabilities",
+   "short-term provisions",
+   "short term provisions",
    "expenses payable",
    "salary payable",
    "wages payable",
@@ -271,6 +275,24 @@
   ]
  },
  "nonItemRules": {
+  "AGEING": {
+   "instructions": [
+    "Notes — do not add to face totals"
+   ],
+   "match": "ageing schedule|ageing of|disputed trade|undisputed trade",
+   "name": "Ageing schedule (memo)",
+   "order": 2.5,
+   "manual": "Notes — do not add to face totals"
+  },
+  "NONCURRENT": {
+   "instructions": [
+    "Not a current liability — do not place in D_14"
+   ],
+   "match": "property,? plant|deferred tax|long.?term loans and advances|intangible|other non.?current",
+   "name": "Non-current asset (Block C, not current)",
+   "order": 2.6,
+   "manual": "Not a current liability — do not place in D_14"
+  },
   "DEP": {
    "instructions": [
     "Depreciation belongs to Block C."

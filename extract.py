@@ -77,6 +77,12 @@ _GLUED = re.compile(r"^\d{1,2}\s+(\(?-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\)?)$")
 def _amounts(cells):
     """(current year, previous year). Indian statements print current year first."""
     # "18 8,03,891.66": note number and amount read into one cell; keep the amount
+    for c in (cells or [])[1:]:
+        s = str(c).strip().replace(",", "").replace(" ", "")
+        if s.count(".") > 1:      # two figures run together by the scanner
+            return None, None
+        if "." in s and len(s.split(".", 1)[0].lstrip("-(")) > 12:
+            return None, None
     found = [_GLUED.sub(r"\1", str(c).strip()).replace(" ", "") for c in (cells or [])[1:]]
     dash = ("-", "\u2013", "\u2014")
     found = [x for x in found if x in dash or _NUM.match(x)]
@@ -107,12 +113,14 @@ def _code_in(cells):
 
 # page furniture, headings, signatures, ageing / related-party lines
 _JUNK = re.compile(r"^page\b|membership no|\bm\.\s?no\b|\bdin no|for the year ended|\bas at 3|^notes to|"
-                   r"^balance sheet|^statement of profit|^cash flow|undisputed|^ageing|\((?:kmp|relative)\)", re.I)
+                   r"^balance sheet|^statement of profit|^cash flow|undisputed|^ageing|ageing schedule|"
+                   r"disputed trade|\((?:kmp|relative)\)", re.I)
 # real lines with no ASI item: totals whose detail is in the notes, tax, equity, non-operating
 _NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|profit for the year|current tax|"
                       r"deferred tax|earlier year tax|earning|net profit|share capital|reserves and surplus|"
                       r"other expenses$|expenses$|employee benefits? expenses?$|"
-                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|fine on late|bad debts?|"
+                      r"inventories$|other income$|exceptional items?|extraordinary|"
+                      r"membership no|din\b|note\b|charity|corporate social|fine (?:&|and) penalty|fine on late|bad debts?|"
                       r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
 
 def extract(pages, factor=None):
@@ -182,4 +190,5 @@ def extract(pages, factor=None):
         for r in pl_rows:
             r["amount"], r["prev"] = up(r["amount"]), up(r["prev"])
         bs = {k: (up(a), up(b)) for k, (a, b) in bs.items()}
+        notes = {k: up(v) for k, v in notes.items()}
     return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "meta": meta, "notes": notes, "raw_cells": raw, "skipped": skipped}

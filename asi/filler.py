@@ -167,6 +167,13 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
         change = V.get("D_6_close", 0) - V.get("D_6_open", V.get("D_6_close", 0))
         put("J_1_M", sales["value"] + change, sales["source"] + " + finished stock change")
         warn("J_1", "ex-factory value (col. M) is an estimate: check against production records")
+    # a value entered against an item code replaces the matched total; never added to it
+    for code, amt in (notes or {}).items():
+        V[code] = big(amt)
+        out["filled"][code] = {"value": V[code], "source": "note"}
+        if re.fullmatch(r"D_\d+", code):
+            V[f"{code}_close"] = V[code]
+            out["filled"][f"{code}_close"] = {"value": V[code], "source": "note"}
     build_totals(V)
 
     if V.get("D_16") is not None:
