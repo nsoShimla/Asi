@@ -48,4 +48,5 @@ def placer(data):
 
 def guide(data, code):
     v = data["items"].get(code) or {}
-    return v.get("name", ""), "\n\n".join(v.get("itemRules", []))
+    import rulebook
+    return v.get("name", ""), "\n\n".join(v.get("itemRules", []) + [t for t in [rulebook.text(code)] if t])

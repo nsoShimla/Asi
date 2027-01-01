@@ -55,3 +55,33 @@ def read(pages):
             elif len(nums) >= 8:
                 unread.append({"item": label, "why": f"Asset row on page {pn} does not add up: check the scan", "amount": None})
     return rows, unread
+
+
+_PAGE = r"balance sheet|property,? plant|fixed assets|tangible assets|capital work"
+_NOT_ASSET = r"depreciat|amorti|repair|rent|loan|advance|payable|sale|purchase|profit|loss|expense|insurance|deposit|income"
+_TOTAL = r"property,? ?plant|tangible assets|fixed assets|total"
+
+def from_balance(pages, rows):
+    """Net opening/closing from the balance sheet and its notes, by ASI asset type.
+    The asset schedule wins: a type it already covers is not added again."""
+    from extract import _amounts, _split_row
+    have = {a["item"] for a in rows}
+    new, seen = [], set()
+    for pn, page in enumerate(pages, 1):
+        whole = " ".join(str(c) for b in page for c in (b.get("cells") or [b.get("text", "")]))
+        if not re.search(_PAGE, whole, re.I) or re.search(r"cash flow", whole, re.I): continue
+        for block in page:
+            cells = _split_row(block.get("cells") or [])
+            if not cells: continue
+            label = str(cells[0]).strip()
+            net, prev = _amounts(cells)
+            if net is None or re.search(_NOT_ASSET, label, re.I): continue
+            total = bool(re.search(_TOTAL, label, re.I))
+            item = 0 if total else next(k for k, p in KINDS if re.search(p, label, re.I))
+            if not total and re.search(KINDS[-1][1], label) and item == 10 and not re.search(r"furniture|fixture|office equip", label, re.I):
+                continue                       # not recognisably an asset
+            key = re.sub(r"\W", "", label.lower())
+            if key in seen or (item in have and not total): continue
+            seen.add(key)
+            new.append({"asset": label, "item": item, "page": pn, "net_only": True, "net_open": prev, "net_close": net})
+    return rows + new

@@ -24,6 +24,14 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, facto
                 path = refine_pdf(path, reorder=reorder)
     pages = scan_pages(path, progress)
     ext = extract(pages, factor)
+    from logic import common, units
+    import block_c
+    found = common.normalise(pages)
+    import figures
+    scanned = figures.read(found)
+    money = found if factor == 1 else units.to_rupees(found)
+    assets = block_c.read(money)
+    assets = (block_c.from_balance(money, assets[0]), assets[1])
     rules, source = base.load()
     match = make_matcher(BLOCKCHK, "data/synonyms.json", rules["synonyms"])
     place = base.placer(rules)
@@ -58,4 +66,4 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None, facto
     rec = reconcile_to_book(d, book_pl or {}, unit or "", scale) if book_pl else None
     return {"unit": unit, "refined_pdf": path, "pages": len(pages),
             "extracted": ext, "fill": f, "V": V, "audit": a,
-            "scrutiny": s, "derived": d, "base": rules, "source": source, "reconcile": rec}
+            "scrutiny": s, "derived": d, "base": rules, "source": source, "reconcile": rec, "assets": assets, "figures": scanned}
