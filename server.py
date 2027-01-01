@@ -79,6 +79,14 @@ def work(job, path, name, unit, factor=None):
 def work_batch(job, paths, names, unit, factor=None):
     """Scan all selected accounts PDFs together, then read notes before filling."""
     try:
+        from logic import standard_fs
+        found = next((i for i, p in enumerate(paths) if standard_fs.detect(p)), None)
+        if found is not None:
+            result = standard_fs.result(paths[found], unit, names[found])
+            os.makedirs(UNITS, exist_ok=True)
+            with lock:
+                with open(os.path.join(UNITS, unit + ".json"), "w") as f: json.dump(result, f, default=str)
+            return job.update(state="done", result=result)
         from run_all import run_all
         from pipeline import ENTRIES
         import base

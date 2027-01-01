@@ -140,7 +140,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
     for r in rows:
         code, amt = r.get("destination"), big(r.get("amount"))
         if amt is not None and re.search(r"bank (charges|commission)", r["particulars"], re.I):
-            code, amt = "F_3", abs(amt)      # operating expense, never interest paid
+            code = "F_3"      # operating expense, never interest paid; printed sign kept
         if not code or amt is None:
             gap(r["particulars"], "no item matched - map manually", amount=amt, previous=big(r.get("prev"))); continue
         if code.startswith("C_") and code != "C_13_dep":
