@@ -32,7 +32,7 @@ tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 #pop[open]{display:flex;flex-direction:column}#pop::backdrop{background:#172a4699}
 #pop>div{padding:10px 16px}#popbody{overflow:auto}#pop h2{margin:0}
 #pop button{margin-right:8px;cursor:pointer;border:1px solid var(--green);background:var(--green);color:#fff}
-@media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
+@media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}details.source-trace{display:block!important}.source-trace table{font-size:9px}tr:has(details){break-inside:auto}h2{break-after:avoid}}
 .blink{animation:blink 1s steps(2,jump-none) infinite}tr.blink td,p.blink{background:#fbdcd8;color:#7d1d14;font-weight:600}
 @keyframes blink{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.blink{animation:none}}
 tr.match td{background:#c6efce;color:#000}
@@ -97,6 +97,9 @@ function excel(r){
  const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
  add("Schedule",[["Item","Name","Value","Previous year","Read from","Update"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source,upd(i)])]);
  add("Item-wise",[["ASI item","Original source entry","Opening balance / previous year","Closing balance / this year","Source document","Note / page","Verification"],...r.items.flatMap(i=>trace(r,i).map(x=>[i.code,...x]))]);
+ add("Variation",[["Item","Name / ledger entry","Previous year","This year","Change","Change %"],...r.items.flatMap(i=>[
+  [i.code,i.name,i.previous??"",i.value??"",diff(i.value,i.previous),pct(i.value,i.previous)],
+  ...(r.lines||[]).filter(x=>x.code===i.code).map(x=>["","   "+(x.particulars??""),x.prev??"",x.amount??"",diff(x.amount,x.prev),pct(x.amount,x.prev)])])]);
  add("Map by hand",[["Row in scan","Reason"],...r.unmatched.map(g=>[g.item,g.why])]);
  add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
  add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
@@ -106,7 +109,8 @@ function excel(r){
 }
 function pdf(r){
  const old=document.title;document.title=fileName(r);
- addEventListener("afterprint",()=>document.title=old,{once:true});print();
+ const shut=[...document.querySelectorAll("details.source-trace:not([open])")];shut.forEach(d=>d.open=true);
+ addEventListener("afterprint",()=>{document.title=old;shut.forEach(d=>d.open=false)},{once:true});print();
 }
 const code=(i,re)=>re.test(i.code);
 const BS=[["Fixed assets",i=>code(i,/^C_/)&&i.code!=="C_13_dep"],["Stock",i=>code(i,/^D_[1-7]$/)],
@@ -131,22 +135,41 @@ function trace(r,i){
  if(d.some(has))rows.push(["Difference (compiled minus entries)",...d,"","","Verify"]);
  return rows;
 }
+// change over previous year; blank unless both figures exist
+const isNum=v=>v!==null&&v!==undefined&&v!==""&&!isNaN(Number(v));
+const diff=(now,was)=>isNum(now)&&isNum(was)?Math.round((now-was)*100)/100:"";
+const pct=(now,was)=>isNum(now)&&isNum(was)&&Number(was)?((now-was)/Math.abs(was)*100).toFixed(1)+"%":"";
+// P&L items: previous year = sum of their ledger lines, only when every line has one and they agree with the item
+function fillPrev(r){
+ for(const i of r.items){
+  if(i.code.startsWith("D_")||isNum(i.previous))continue;
+  const l=(r.lines||[]).filter(x=>x.code===i.code);
+  if(l.length&&l.every(x=>isNum(x.prev)&&isNum(x.amount))&&Math.abs(l.reduce((t,x)=>t+Number(x.amount),0)-i.value)<1)
+   i.previous=l.reduce((t,x)=>t+Number(x.prev),0);
+ }
+}
+// trace rows with Change and Change % after the two years
+function traceChange(r,i){
+ return trace(r,i).map(x=>{const skip=x[5].startsWith("Partial")||x[0].toString().startsWith("Difference");
+  return [x[0],x[1],x[2],skip?"":diff(x[2],x[1]),skip?"":pct(x[2],x[1]),...x.slice(3)]});
+}
 function ledger(items,groups,prevYear){
  const left=new Set(items);
  return groups.map(([title,match])=>{
   const rows=[...left].filter(match);if(!rows.length)return "";
   rows.forEach(i=>left.delete(i));
   const sum=k=>rows.filter(i=>!i.code.startsWith("J_")||i.code.endsWith("_G")).reduce((t,i)=>t+(Number(i[k])||0),0);
-  const head=["Item","Name","This year",...(prevYear?["Previous year","Change"]:[]),"Read from","Update"];
+  const head=["Item","Name","This year",...(prevYear?["Previous year","Change","Change %"]:[]),"Read from","Update"];
   const body=rows.map(i=>{
    const r=window.currentResult,n=(r.lines||[]).filter(x=>x.code===i.code).length;
-   const heads=["Original source entry",...(prevYear?["Opening balance","Closing balance"]:["Previous year","This year"]),"Source document","Note / page","Verification"];
+   const heads=["Original source entry",...(prevYear?["Opening balance","Closing balance"]:["Previous year","This year"]),"Change","Change %","Source document","Note / page","Verification"];
    const detail=`<details class="source-trace"><summary>${n?`View all ${n} source entries`:"Source information"}</summary>`+
-    table(heads,trace(r,i).map(x=>tr(x[0],num(x[1]===""?null:x[1]),num(x[2]===""?null:x[2]),...x.slice(3))))+"</details>";
+    table(heads,traceChange(r,i).map(x=>tr(...x)))+"</details>";
    const t=trace(r,i),ok=n>0&&!t.some(x=>String(x[0]).startsWith("Difference"))&&!t.slice(0,n).some(x=>x[5]);
-   return `<tr class="entry${ok?" match":""}"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${typeof i.value==="number"&&typeof i.previous==="number"?num(i.value-i.previous):""}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr><tr><td></td><td colspan="${head.length-1}">${detail}</td></tr>`;
+   return `<tr class="entry${ok?" match":""}"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td><td class="n">${num(diff(i.value,i.previous))}</td><td class="n">${pct(i.value,i.previous)}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr><tr><td></td><td colspan="${head.length-1}">${detail}</td></tr>`;
   });
-  body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td><td class="n">${num(sum("value")-sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
+  const full=rows.every(i=>isNum(i.previous)),now=sum("value"),was=full?sum("previous"):"";
+  body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(now)}</td>${prevYear?`<td class="n">${num(was)}</td><td class="n">${num(diff(now,was))}</td><td class="n">${pct(now,was)}</td>`:""}<td></td><td></td></tr>`);
   return `<section><h2>${title} (${rows.length} items)</h2>`+table(head,body)+"</section>";
  }).join("");
 }
@@ -231,10 +254,11 @@ function markWrong(r){
 }
 function show(r){
  window.currentResult=r;
+ fillPrev(r);
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const isBS=i=>/^[CD]_/.test(i.code)&&i.code!=="C_13_dep";
  let bs=ledger(r.items.filter(isBS),BS,true)||"<p>No balance sheet entries yet. Upload a scan that includes the balance sheet.</p>";
- let pl=ledger(r.items.filter(i=>!isBS(i)),PL,false)||"<p>No profit and loss entries yet. Upload a scan that includes the P&amp;L.</p>";
+ let pl=ledger(r.items.filter(i=>!isBS(i)),PL,true)||"<p>No profit and loss entries yet. Upload a scan that includes the P&amp;L.</p>";
  let h="";
  const maps=checkRows(r);h+=maps;
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
